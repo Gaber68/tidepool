@@ -49,7 +49,7 @@ private class Shelf(val key: String, val name: String, val songs: List<Song>, va
 private class Naming(val title: String, val start: String = "", val renaming: String? = null, val save: (String) -> Unit)
 
 private val Song.artist get() = Library.details[path]?.artist.orEmpty()
-private fun count(songs: Int) = if (songs == 1) "1 song" else "$songs songs"
+fun count(songs: Int) = if (songs == 1) "1 song" else "$songs songs"
 
 @Composable
 fun PhoneSongs(
@@ -135,7 +135,7 @@ fun PhoneSongs(
                     FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp)) {
                         val mine = shelf.playlist
                         if (mine != null) {
-                            val missing = Library.onPc.filter { it.path in mine.songs && it !in onPhone && it !in Library.queue }
+                            val missing = Library.missingFrom(mine)
                             if (missing.isNotEmpty()) Pill("Get ${count(missing.size)} from PC") { Library.savedPc()?.let { Library.download(it, missing) } }
                             Pill("Add songs", solid = false) { filling = mine.id }
                             Pill("Rename", solid = false) { naming = Naming("Rename playlist", mine.name, mine.id) { Library.renamePlaylist(mine.id, it) } }
@@ -257,10 +257,10 @@ private fun LazyListScope.songRows(
 }
 
 @Composable
-private fun Confirm(title: String, text: String, yes: String, close: () -> Unit, act: () -> Unit) = AlertDialog(
+fun Confirm(title: String, text: String, yes: String, close: () -> Unit, no: String = "Keep", act: () -> Unit) = AlertDialog(
     onDismissRequest = close, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton({ close(); act() }) { Text(yes) } },
-    dismissButton = { TextButton(close) { Text("Keep") } },
+    dismissButton = { TextButton(close) { Text(no) } },
 )
 
 @Composable

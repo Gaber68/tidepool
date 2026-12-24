@@ -122,13 +122,66 @@ function art(song) {
   return box;
 }
 
+// ---- Selecting songs to delete ----
+
+let selecting = false;
+const selected = new Set();
+const countOf = (list) => (list.length === 1 ? '1 song' : `${list.length} songs`);
+/** Only what is in view, so nothing you can't see gets deleted. */
+const chosen = () => shown().filter((s) => selected.has(s.path));
+function drawSelection(list = shown()) {
+  const picked = list.filter((s) => selected.has(s.path));
+  $('count').textContent = selecting ? `${picked.length} of ${list.length} selected` : countOf(list);
+  for (const id of ['play-all', 'add', 'select']) $(id).hidden = selecting;
+  for (const id of ['select-all', 'delete-songs', 'select-done']) $(id).hidden = !selecting;
+  $('rename').hidden = $('delete').hidden = selecting || !playlist();
+  $('play-all').disabled = $('select').disabled = !list.length;
+  $('delete-songs').disabled = !picked.length;
+  $('select-all').textContent = picked.length === list.length ? 'Select none' : 'Select all';
+  document.body.classList.toggle('selecting', selecting);
+  for (const row of $('songs').children) {
+    if (selecting) row.firstChild.setAttribute('aria-pressed', selected.has(row.dataset.path));
+    else row.firstChild.removeAttribute('aria-pressed');
+  }
+}
+function select(on) {
+  selecting = on;
+  selected.clear();
+  drawSelection();
+}
+$('select').onclick = () => select(true);
+$('select-done').onclick = () => select(false);
+$('select-all').onclick = () => {
+  const list = shown();
+  const all = chosen().length < list.length;
+  selected.clear();
+  if (all) for (const song of list) selected.add(song.path);
+  drawSelection(list);
+};
+$('delete-songs').onclick = () => askDelete(chosen());
+
+function askDelete(list) {
+  $('confirm-title').textContent = `Delete ${list.length === 1 ? list[0].title : countOf(list)}?`;
+  $('confirm-text').textContent = `This also removes ${list.length === 1 ? 'it' : 'them'} from your music folder. You can still get ${list.length === 1 ? 'it' : 'them'} back from the Recycle Bin. Copies on your phone stay.`;
+  $('confirm-yes').onclick = attempt(async () => {
+    $('confirm').close();
+    const paths = list.map((s) => s.path);
+    queue = queue.filter((s) => !paths.includes(s.path) || s === current);
+    if (paths.includes(current?.path)) stop();
+    toast(`Deleting ${countOf(list)}…`);
+    const { kept } = await post('/delete', { songs: paths });
+    select(false);
+    await load();
+    toast(kept.length ? `${countOf(kept)} could not be deleted. Another program may be using ${kept.length === 1 ? 'it' : 'them'}.` : `Moved ${countOf(list)} to the Recycle Bin`);
+  });
+  $('confirm').showModal();
+}
+
 function draw(animate = false) {
   const list = shown();
   const mine = playlist();
   $('name').textContent = mine?.name ?? pretty(folder() ?? 'All songs');
-  $('count').textContent = list.length === 1 ? '1 song' : `${list.length} songs`;
-  $('play-all').disabled = !list.length;
-  $('rename').hidden = $('delete').hidden = !mine;
+  if (!list.length) selecting = false;
 
   const shelf = (key, name) => {
     const button = el('button', { textContent: name });
@@ -146,7 +199,13 @@ function draw(animate = false) {
     const button = el('button', { className: 'row' }, art(song),
       el('span', {}, el('strong', { textContent: song.title }), el('small', { textContent: song.artist || 'Unknown artist' })),
       el('span', { className: 'bars' }, el('i'), el('i'), el('i')));
-    button.onclick = () => (song.path === current?.path ? expand(true) : start(shown(), song));
+    button.onclick = () => {
+      if (selecting) {
+        if (!selected.delete(song.path)) selected.add(song.path);
+        drawSelection();
+      } else if (song.path === current?.path) expand(true);
+      else start(shown(), song);
+    };
     const more = el('button', { className: 'more', textContent: '⋮' });
     more.setAttribute('aria-label', `Options for ${song.title}`);
     more.onclick = () => openMenu(song, more);
@@ -159,6 +218,7 @@ function draw(animate = false) {
     return row;
   }));
   markPlaying();
+  drawSelection(list);
 
   $('empty').hidden = list.length > 0;
   $('empty').textContent = $('search').value.trim() ? 'Nothing matches your search.'
@@ -212,6 +272,25 @@ function start(list, song) {
       artwork: song.cover ? [{ src: location.origin + coverOf(song) }] : [],
     });
   }
+}
+
+/** Lets go of the song, because Windows can't delete a file that is being read. */
+function stop() {
+  current = null;
+  queue = [];
+  audio.removeAttribute('src');
+  audio.load();
+  document.body.classList.remove('moving');
+  $('toggle').setAttribute('aria-label', 'Play');
+  $('title').textContent = 'Nothing playing';
+  $('artist').textContent = 'Pick a song';
+  $('cover').replaceChildren(art(null));
+  document.title = 'Tidepool';
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+  drawTime();
+  ripple();
+  tellWindow();
+  app?.postMessage({ cover: '' });
 }
 
 // A new song interrupts the one still loading, which rejects play(). Real failures arrive at audio.onerror.
@@ -290,7 +369,7 @@ if ('mediaSession' in navigator) {
 
 const app = window.chrome?.webview;
 function tellWindow() {
-  app?.postMessage({ title: current?.title ?? 'Tidepool', artist: current ? current.artist || 'Unknown artist' : 'Nothing playing', playing: !audio.paused, volume });
+  app?.postMessage({ title: current?.title ?? 'Tidepool', artist: current ? current.artist || 'Unknown artist' : 'Nothing playing', playing: !audio.paused, volume, glass: effects.preview, color: themes[theme ?? 'ink'][4] });
 }
 async function sendCover() {
   if (!app) return;
@@ -313,7 +392,6 @@ async function sendCover() {
 app?.addEventListener('message', ({ data }) => {
   ({ previous: () => skip(-1), toggle, next: () => skip(1), quieter: () => setVolume(volume - 10), louder: () => setVolume(volume + 10) })[data]?.();
 });
-setVolume(volume);
 
 // ---- The player on the whole window ----
 
@@ -325,7 +403,9 @@ function expand(on) {
 $('cover').onclick = () => expand(!document.body.classList.contains('full'));
 $('shrink').onclick = () => expand(false);
 addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !document.querySelector('dialog[open], :popover-open') && document.body.classList.contains('full')) expand(false);
+  if (event.key !== 'Escape' || document.querySelector('dialog[open], :popover-open')) return;
+  if (document.body.classList.contains('full')) expand(false);
+  else if (selecting) select(false);
 });
 
 // ---- Adding songs and playlists ----
@@ -468,6 +548,7 @@ function openMenu(song, button) {
     ...(list ? [item('Remove from this playlist', async () => { await post('/playlist', { do: 'remove', id: list.id, songs: [song.path] }); await load(); })] : []),
     item('Choose a cover', () => { covering = song; $('picture').click(); }),
     ...(song.chosen ? [item('Use the original cover', () => saveCover(song, null))] : []),
+    item('Delete from PC', () => askDelete([song])),
   );
   $('menu').showPopover();
   const at = button.getBoundingClientRect();
@@ -535,14 +616,16 @@ function useTheme(id) {
     return button;
   }));
   drawRipples();
+  tellWindow();
 }
 
 // If Windows asks for less motion, these start switched off.
-const effects = { glass: true, ripples: !calm.matches, motion: !calm.matches, ...JSON.parse(localStorage.effects ?? '{}') };
+const effects = { glass: true, preview: true, ripples: !calm.matches, motion: !calm.matches, ...JSON.parse(localStorage.effects ?? '{}') };
 function useEffects() {
   document.body.classList.toggle('plain', !effects.glass);
   document.body.classList.toggle('still', !effects.motion);
   ripple();
+  tellWindow();
 }
 for (const box of document.querySelectorAll('[data-effect]')) {
   box.checked = effects[box.dataset.effect];
@@ -667,6 +750,7 @@ new ResizeObserver(() => { drawOrder(); drawRipples(); }).observe(document.body)
 $('cover').append(art(null));
 drawOrder();
 drawTime();
+setVolume(volume);
 useEffects();
 const refresh = () => load().catch((error) => toast(error.message));
 refresh();

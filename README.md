@@ -4,7 +4,7 @@ An ad-free music player for Android that plays your own audio files. A small pan
 
 - Playlists, song covers and color themes, the same on the phone and the PC
 - Sort by song name, artist, date added or random
-- Keeps playing with the screen off
+- Keeps playing with the screen off, with buttons on the lock screen and three home screen widgets
 - Switches for glass, ripples and animations, for slower phones
 
 ## Set up

@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_bar">The song that is playing, with back, pause and next</string>
+    <string name="widget_big">Also moves through the song and changes the volume</string>
+    <string name="widget_small">The cover with a play button</string>
+</resources>

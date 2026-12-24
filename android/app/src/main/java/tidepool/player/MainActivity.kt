@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -96,7 +97,7 @@ private fun rememberPlayer(): Player? {
     return player
 }
 
-private fun mediaItem(path: String) = MediaItem.Builder().setMediaId(path).setMediaMetadata(
+fun mediaItem(path: String) = MediaItem.Builder().setMediaId(path).setMediaMetadata(
     MediaMetadata.Builder().setTitle(Song(path, 0).title).setArtworkUri(Library.coverFile(path)?.let(Uri::fromFile)).build(),
 ).build()
 
@@ -131,6 +132,8 @@ private fun App() {
             if (old.mediaMetadata.artworkUri != new.mediaMetadata.artworkUri) player.replaceMediaItem(i, new)
         }
     }
+    val app = LocalContext.current.applicationContext
+    LaunchedEffect(Library.look, Library.covers) { Widgets.draw(app) }
     val playing = remember(player, changes) { player?.currentMediaItem?.mediaId }
 
     val moving = remember(player, changes) { player?.isPlaying == true }
@@ -201,6 +204,32 @@ private fun App() {
             AnimatedVisibility(
                 settings, enter = slideInHorizontally(spring(0.9f, 300f)) { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut(),
             ) { SettingsScreen { settings = false } }
+            val report = Library.report
+            val offer = Library.offer
+            if (report != null) {
+                val close = { Library.report = null }
+                if (report.missing.isEmpty()) {
+                    AlertDialog(close, { TextButton(close) { Text("OK") } }, title = { Text(report.title) }, text = { Text(report.text) })
+                } else {
+                    Confirm(report.title, report.text, "Get ${count(report.missing.size)}", close, "Not now") {
+                        Library.savedPc()?.let { Library.download(it, report.missing) }
+                    }
+                }
+            } else if (offer != null && !Library.connecting) {
+                val missing = Library.missingFrom(offer).size
+                AlertDialog(
+                    onDismissRequest = { Library.answer(offer, false) },
+                    title = { Text("New playlist on your PC") },
+                    text = {
+                        Text(
+                            "Do you want \"${offer.name}\" on this phone too? It has ${count(offer.songs.size)}" +
+                                if (missing > 0) ", and ${count(missing)} will be downloaded." else ".",
+                        )
+                    },
+                    confirmButton = { TextButton({ Library.answer(offer, true) }) { Text("Add") } },
+                    dismissButton = { TextButton({ Library.answer(offer, false) }) { Text("Not now") } },
+                )
+            }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 90.dp))
         }
     }
@@ -245,19 +274,40 @@ private fun PcSongs(search: String, behind: HazeState) {
         TextField(address, { address = it }, Modifier.weight(1.2f).glass(behind), label = { Text("PC address") }, singleLine = true, colors = clearField())
         TextField(code, { code = it }, Modifier.weight(1f).glass(behind), label = { Text("Code") }, singleLine = true, colors = clearField())
     }
-    Button(
+    Row(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+      Button(
         {
             prefs.edit { putString("address", address); putString("code", code) }
             focus.clearFocus() // closes the keyboard, which would cover the songs and any message
             Library.connect(pc)
         },
-        Modifier.padding(16.dp, 8.dp),
         enabled = !Library.connecting && address.isNotBlank() && code.isNotBlank(),
-    ) { Text(if (Library.connecting) "Connecting…" else if (Library.onPc.isEmpty()) "Connect" else "Refresh") }
+      ) {
+        if (Library.connecting) CircularProgressIndicator(Modifier.padding(end = 10.dp).size(18.dp), strokeWidth = 2.dp)
+        Text(if (Library.connecting) "Connecting…" else if (Library.linked) "Refresh" else "Connect")
+      }
+      if (Library.linked && !Library.connecting) Text("Connected", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
     val phone = Library.onPhone.toSet()
     SongList(
-        Library.onPc, search, "Start Tidepool on your PC, then type the address and code it shows.",
+        Library.onPc, search,
+        if (Library.linked) "Connected, but there are no songs on your PC yet. Drag music into the Tidepool window on your PC, then tap Refresh."
+        else "Start Tidepool on your PC, then type the address and code it shows.",
+        first = {
+            if (Library.offers.isNotEmpty()) item("offers") {
+                Text("Playlists on your PC", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge)
+            }
+            items(Library.offers, { "offer:${it.id}" }) { list ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(list.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(count(list.songs.size), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Pill("Add", "Add ${list.name}") { Library.answer(list, true) }
+                }
+            }
+        },
         folderAction = { songs ->
             val missing = songs.filter { it !in phone && it !in Library.queue }
             if (missing.isNotEmpty()) Pill("Get all ${missing.size}") { Library.download(pc, missing) }
@@ -277,6 +327,7 @@ private fun SongList(
     all: List<Song>,
     search: String,
     emptyText: String,
+    first: LazyListScope.() -> Unit,
     folderAction: @Composable (List<Song>) -> Unit,
     songAction: @Composable (Song) -> Unit,
 ) {
@@ -290,6 +341,7 @@ private fun SongList(
         )
     }
     LazyColumn(Modifier.fillMaxSize(), trackedListState(), contentPadding = PaddingValues(bottom = 130.dp)) {
+        first()
         folders.forEach { (folder, songs) ->
             item("folder:$folder") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {

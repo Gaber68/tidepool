@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:id="@+id/open" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_glass" android:clipToOutline="true" tools:targetApi="31">
+    <ImageView android:id="@+id/cover" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_pool" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:background="@drawable/widget_shade" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="10dp" android:paddingTop="24dp" android:paddingBottom="10dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
+            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:text="Tidepool" />
+            <TextView android:id="@+id/artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#C4C4C4" android:textSize="14sp" android:text="Nothing playing" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/toggle" android:layout_width="42dp" android:layout_height="42dp" android:contentDescription="Play">
+            <ImageView android:id="@+id/toggle_back" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_circle" />
+            <ImageView android:id="@+id/toggle_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp" android:src="@drawable/media3_icon_play" android:tint="#000000" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

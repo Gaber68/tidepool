@@ -33,7 +33,10 @@ class PlaylistsTest {
         val (a, b, c) = listOf("a", "b", "c").map { Playlist(it, it, emptyList(), 1) }
         val fromPc = listOf(a.copy(name = "PC", updated = 9), b, Playlist("d", "d", emptyList(), 9))
         val renamed = b.copy(name = "mine", updated = 5)
-        assertEquals(listOf(fromPc[0], renamed, fromPc[2], c), afterSync(now = listOf(a, renamed, c), sent = listOf(a, b), answer = fromPc))
+        val now = listOf(a, renamed, c)
+        assertEquals(listOf(fromPc[0], renamed, c), afterSync(now, sent = listOf(a, b), answer = fromPc))
+        val gone = Playlist("e", "e", emptyList(), 9, deleted = true)
+        assertEquals("new ones are only offered", listOf(fromPc[2]), offersIn(fromPc + gone, now))
     }
 
     @Test fun refusesBadNames() {

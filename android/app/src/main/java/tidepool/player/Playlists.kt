@@ -29,7 +29,14 @@ fun decodePlaylists(text: String): List<Playlist> {
 /** The PC's [answer] already includes everything that was [sent]. Only what changed here since then stays as it is [now]. */
 fun afterSync(now: List<Playlist>, sent: List<Playlist>, answer: List<Playlist>): List<Playlist> {
     val changed = (now - sent.toSet()).associateBy { it.id }
-    return answer.map { changed[it.id] ?: it } + changed.values.filter { mine -> answer.none { it.id == mine.id } }
+    val known = now.map { it.id }.toSet()
+    return answer.filter { it.id in known }.map { changed[it.id] ?: it } + changed.values.filter { mine -> answer.none { it.id == mine.id } }
+}
+
+/** Playlists made on the PC that this phone doesn't have. They are only added if you want them. */
+fun offersIn(answer: List<Playlist>, now: List<Playlist>): List<Playlist> {
+    val known = now.map { it.id }.toSet()
+    return answer.filter { !it.deleted && it.id !in known }
 }
 
 /** Why [name] can't be used, or null if it can. [except] is the playlist being renamed. */

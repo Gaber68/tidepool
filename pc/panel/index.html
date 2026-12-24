@@ -32,8 +32,12 @@
       <div class="actions">
         <button id="play-all" class="solid">Play</button>
         <button id="add">Add songs</button>
+        <button id="select">Select</button>
         <button id="rename">Rename</button>
         <button id="delete">Delete</button>
+        <button id="select-all">Select all</button>
+        <button id="delete-songs" class="solid">Delete</button>
+        <button id="select-done">Cancel</button>
         <input id="files" type="file" multiple hidden accept=".mp3,.m4a,.aac,.flac,.ogg,.opus,.wav">
       </div>
     </header>
@@ -108,7 +112,8 @@
     <label><span>Liquid glass<small>Bends what is behind the panels</small></span><input type="checkbox" role="switch" data-effect="glass"></label>
     <label><span>Moving ripples<small>The rings spread while music plays</small></span><input type="checkbox" role="switch" data-effect="ripples"></label>
     <label><span>Animations<small>Sliding, bouncing and fading</small></span><input type="checkbox" role="switch" data-effect="motion"></label>
-    <p>Turn these off if the window feels slow.</p>
+    <label><span>Glass taskbar preview<small>A liquid picture when you hover the taskbar icon</small></span><input type="checkbox" role="switch" data-effect="preview"></label>
+    <p>Turn these off if Tidepool feels slow, or to save memory.</p>
     <div class="actions"><button class="solid" data-close>Done</button></div>
   </dialog>
 </body>

@@ -85,6 +85,10 @@ main .actions { grid-area: 1 / 2 / 3; }
 strong { font-weight: 500; overflow-wrap: anywhere; }
 #songs .more { position: absolute; right: 8px; top: 12px; width: 42px; height: 42px; padding: 0; border: 0; background: none; font-size: 20px; line-height: 1; }
 #songs .more:hover { background: rgb(255 255 255 / 14%); }
+.selecting #songs .more, .selecting .bars { display: none; }
+.selecting #songs .row::after { content: ""; width: 24px; height: 24px; border: 2px solid var(--silver); border-radius: 50%; margin-right: -40px; }
+.selecting #songs [aria-pressed=true] { background: rgb(255 255 255 / 12%); }
+.selecting #songs [aria-pressed=true]::after { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
 .enter { animation: rise .5s var(--spring) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 .art { position: relative; aspect-ratio: 1; border-radius: 12px; background: var(--panel); display: grid; place-items: center; overflow: hidden; font-weight: 900; font-size: 20px; }

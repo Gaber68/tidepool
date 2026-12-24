@@ -21,6 +21,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +33,9 @@ enum class Effect(val label: String, val about: String) {
     RIPPLES("Moving ripples", "The rings spread while music plays"),
     MOTION("Animations", "Sliding, bouncing and fading"),
 }
+
+/** What the pop-up says after tapping Connect. [missing] are the PC's songs that aren't on the phone. */
+class Report(val title: String, val text: String, val missing: List<Song> = emptyList())
 
 fun musicFolder(context: Context) = File(context.filesDir, "music").apply { mkdirs() }
 
@@ -72,8 +76,20 @@ object Library {
         private set
     var connecting by mutableStateOf(false)
         private set
+    /** Whether the PC answered the last time the app asked, which it does every few seconds. */
+    var linked by mutableStateOf(false)
+        private set
+    var report by mutableStateOf<Report?>(null)
     var message by mutableStateOf<String?>(null)
+    var offers by mutableStateOf(emptyList<Playlist>())
+        private set
+    private var asked by mutableStateOf(emptySet<String>())
+    /** The playlist to ask about now. Empty ones wait until they have a song. */
+    val offer get() = offers.find { it.id !in asked && it.songs.isNotEmpty() }
     val queue = mutableStateListOf<Song>()
+
+    /** For the widgets and the player, which can run without the app being open. */
+    fun openOnce(context: Context) { if (!::root.isInitialized) open(context) }
 
     fun open(context: Context) {
         root = musicFolder(context)
@@ -84,6 +100,7 @@ object Library {
         val simple = settings.getBoolean("simple", isSlowPhone(context)) // the one switch of version 1.2
         effects = Effect.entries.filter { settings.getBoolean(it.name, it == Effect.MOTION || !simple) }.toSet()
         theme = Theme(settings.getString("theme", "ink")!!, settings.getLong("themeUpdated", 0))
+        asked = settings.getStringSet("asked", null).orEmpty().toSet()
         coverTimes = context.getSharedPreferences("covers", 0)
         coverFolder = File(context.filesDir, "covers").apply { mkdirs() }
         covers = coverTimes.all.mapValues { it.value as Long }
@@ -170,7 +187,7 @@ object Library {
     /** Shares playlists, covers and the theme with the PC. Runs quietly by itself, so no message when the PC is off. */
     suspend fun sync(): Boolean = syncing.withLock {
         val pc = savedPc() ?: return false
-        try {
+        linked = try {
             val sent = saved
             val sentTheme = theme
             val answer = withContext(Dispatchers.IO) { pc.sync(sent, sentTheme) }
@@ -179,13 +196,32 @@ object Library {
             if (changed) save(merged)
             if (theme == sentTheme && answer.theme != theme) saveTheme(answer.theme)
             syncCovers(pc, answer.covers)
-            if (changed || onPc.isEmpty()) onPc = withContext(Dispatchers.IO) { pc.songs() }
+            val offered = offersIn(answer.playlists, saved)
+            if (changed || offered != offers || onPc.isEmpty()) onPc = withContext(Dispatchers.IO) { pc.songs() }
+            offers = offered
             true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             false
         }
+        linked
+    }
+
+    /** Adds a playlist from the PC and downloads its songs, or remembers not to ask about it again. */
+    fun answer(offer: Playlist, add: Boolean) {
+        asked = asked + offer.id
+        settings.edit { putStringSet("asked", asked) }
+        if (!add) return
+        save(saved + offer)
+        offers = offers - offer
+        val pc = savedPc() ?: return
+        download(pc, missingFrom(offer))
+    }
+
+    fun missingFrom(playlist: Playlist): List<Song> {
+        val here = onPhone.map { it.path }.toSet()
+        return onPc.filter { it.path in playlist.songs && it.path !in here && it !in queue }
     }
 
     private suspend fun syncCovers(pc: Pc, theirs: Map<String, Long>) {
@@ -256,9 +292,29 @@ object Library {
         if (connecting) return
         connecting = true
         scope.launch {
-            val found = attempt { onPc = withContext(Dispatchers.IO) { pc.songs() } }
-            connecting = false
-            if (found) sync()
+            val shown = launch { delay(700) } // long enough to see that something is happening
+            report = try {
+                onPc = withContext(Dispatchers.IO) { pc.songs() }
+                sync()
+                val missing = onPc - onPhone.toSet()
+                Report(
+                    "Connected to your PC",
+                    when {
+                        onPc.isEmpty() -> "There are no songs on your PC yet. Drag music into the Tidepool window on your PC, then tap Refresh here."
+                        missing.isEmpty() -> "Nothing new. All ${count(onPc.size)} from your PC are already on this phone."
+                        else -> "${count(missing.size)} from your PC ${if (missing.size == 1) "is" else "are"} not on this phone yet."
+                    },
+                    missing,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                linked = false
+                Report("Could not connect", explain(e))
+            } finally {
+                shown.join()
+                connecting = false
+            }
         }
     }
 
@@ -289,11 +345,13 @@ object Library {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        message = when (e) {
-            is java.net.SocketTimeoutException, is java.net.ConnectException, is java.net.UnknownHostException ->
-                "Can't reach the PC. Check the address, the Wi-Fi, and that Tidepool is running on it."
-            else -> e.message ?: "Something went wrong"
-        }
+        message = explain(e)
         false
+    }
+
+    private fun explain(e: Exception) = when (e) {
+        is java.net.SocketTimeoutException, is java.net.SocketException, is java.net.UnknownHostException, is java.net.MalformedURLException ->
+            "Can't reach the PC. Check the address, the Wi-Fi, and that Tidepool is running on it."
+        else -> e.message ?: "Something went wrong"
     }
 }

@@ -21,7 +21,7 @@ test('panel', async (t) => {
   fs.writeFileSync(path.join(music, 'Evening', 'Žarek.mp3'), taggedSong('Ana'));
   fs.writeFileSync(path.join(base, 'outside.mp3'), 'private');
   const store = openStore(path.join(base, 'data'));
-  const server = createPanel(music, 'CODE1234', 8787, store, { phoneSeen: 0 });
+  const server = createPanel(music, 'CODE1234', 8787, store, { phoneSeen: 0 }, async (files) => files.filter((f) => !f.endsWith('busy.mp3')).forEach((f) => fs.rmSync(f)));
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => {
     server.close();
@@ -72,6 +72,15 @@ test('panel', async (t) => {
     assert.equal((await change({ do: 'delete', id: gym.id }))[0], 200);
     assert.equal((await change({ do: 'rename', id: gym.id, name: 'x' }))[0], 404);
     assert.ok(fs.existsSync(path.join(music, 'New', 'a.mp3')), 'deleting a playlist keeps its songs');
+  });
+
+  await t.test('deletes only songs in the music folder', async () => {
+    const remove = async (songs) => { const r = await post('/delete', JSON.stringify({ songs })); return [r.status, (await r.json()).kept]; };
+    for (const name of ['b.mp3', 'busy.mp3', 'notes.txt']) fs.writeFileSync(path.join(music, 'New', name), 'x');
+    for (const bad of [['New/b.mp3', '../outside.mp3'], ['New/notes.txt'], ['New'], [5], [], null]) assert.equal((await remove(bad))[0], 404, JSON.stringify(bad));
+    assert.ok(fs.existsSync(path.join(music, 'New', 'b.mp3')), 'one bad name deletes nothing');
+    assert.deepEqual(await remove(['New/b.mp3', 'New/busy.mp3', 'New/already gone.mp3']), [200, ['New/busy.mp3']]);
+    assert.deepEqual(fs.readdirSync(path.join(music, 'New')).sort(), ['a.mp3', 'busy.mp3', 'notes.txt']);
   });
 
   await t.test('changes covers', async () => {

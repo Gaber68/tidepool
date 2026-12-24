@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:id="@+id/open" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:background="@drawable/widget_glass" android:gravity="center_vertical" android:paddingHorizontal="10dp" android:paddingVertical="9dp">
+        <ImageView android:id="@+id/cover" android:layout_width="50dp" android:layout_height="50dp" android:src="@drawable/ic_pool" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:layout_marginEnd="6dp" android:orientation="vertical">
+            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:text="Tidepool" />
+            <TextView android:id="@+id/artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#C4C4C4" android:textSize="14sp" android:text="Nothing playing" />
+        </LinearLayout>
+        <ImageView android:id="@+id/previous" android:layout_width="46dp" android:layout_height="46dp" android:padding="11dp" android:src="@drawable/media3_icon_previous" android:contentDescription="Previous" />
+        <FrameLayout android:id="@+id/toggle" android:layout_width="46dp" android:layout_height="46dp" android:contentDescription="Play">
+            <ImageView android:id="@+id/toggle_back" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_circle" />
+            <ImageView android:id="@+id/toggle_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="11dp" android:src="@drawable/media3_icon_play" android:tint="#000000" />
+        </FrameLayout>
+        <ImageView android:id="@+id/next" android:layout_width="46dp" android:layout_height="46dp" android:padding="11dp" android:src="@drawable/media3_icon_next" android:contentDescription="Next" />
+    </LinearLayout>
+</FrameLayout>

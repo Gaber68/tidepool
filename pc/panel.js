@@ -3,6 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
 const { parseFile } = require('music-metadata');
 const { Refused, readBody, readJson } = require('./store.js');
@@ -67,6 +68,26 @@ async function addSong(req, dir, folder, name) {
   }
 }
 
+/** Node can only delete for good, so Windows moves the files to the Recycle Bin. */
+// shortcut: a drive without a Recycle Bin (network, USB stick) deletes for good; warn first if someone keeps music there.
+const toRecycleBin = (files) => new Promise((done) => {
+  const script = `Add-Type -AssemblyName Microsoft.VisualBasic
+    $files = ConvertFrom-Json ([Console]::In.ReadToEnd())
+    foreach ($file in $files) { try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($file, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch {} }`;
+  const child = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 120_000 }, () => done());
+  child.stdin.on('error', () => {}); // PowerShell didn't start; the files are still there, which deleteSongs reports
+  // Plain ASCII, because PowerShell reads other letters with an old Windows code page.
+  child.stdin.end(JSON.stringify(files).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
+});
+
+/** Playlists keep the names, so a song restored from the Recycle Bin is back in them. Returns the songs that could not be deleted. */
+async function deleteSongs(dir, songs, recycle) {
+  const files = Array.isArray(songs) && songs.length ? songs.map((song) => (typeof song === 'string' ? songFile(dir, song) : null)) : [null];
+  if (files.includes(null)) throw new Refused(404, 'Song not found');
+  await recycle(files.filter((file) => fs.existsSync(file)));
+  return songs.filter((_, i) => fs.existsSync(files[i]));
+}
+
 /** What the panel can do with playlists. Each gets what the page sent. */
 const changes = {
   create: (store, { name, songs }) => store.create(name, songs),
@@ -76,7 +97,7 @@ const changes = {
   remove: (store, { id, songs }) => store.dropSongs(id, songs),
 };
 
-function createPanel(musicDir, code, phonePort, store, phone) {
+function createPanel(musicDir, code, phonePort, store, phone, recycle = toRecycleBin) {
   const dir = path.resolve(musicDir);
   return http.createServer(async (req, res) => {
     const json = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
@@ -114,6 +135,8 @@ function createPanel(musicDir, code, phonePort, store, phone) {
       } else if (route === 'POST /add') {
         await addSong(req, dir, ask('folder'), ask('name'));
         json(200, {});
+      } else if (route === 'POST /delete') {
+        json(200, { kept: await deleteSongs(dir, (await readJson(req))?.songs, recycle) });
       } else if (route === 'POST /playlist') {
         const wanted = await readJson(req);
         if (!Object.hasOwn(changes, wanted?.do)) throw new Refused(400, 'Not understood');

@@ -12,12 +12,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,19 +45,36 @@ fun SettingsScreen(close: () -> Unit) {
         Note("Your PC panel gets the same theme while it is connected.")
         Title("Effects")
         Effect.entries.forEach { effect ->
-            Row(
-                Modifier.fillMaxWidth().toggleable(effect in Library.effects, role = Role.Switch) { Library.use(effect, it) }.padding(4.dp, 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(effect.label)
-                    Text(effect.about, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                }
-                Switch(effect in Library.effects, null)
-            }
+            SwitchRow(effect.label, effect.about, effect in Library.effects, { Library.use(effect, it) })
         }
         Note("Turn these off if the app feels slow, or to save battery.")
+
+        val context = LocalContext.current.applicationContext
+        Title("Lock screen")
+        var lock by remember { mutableStateOf(LockScreen.isOn(context)) }
+        SwitchRow("Player on the lock screen", "Also in your notifications", lock, { lock = it; LockScreen.use(context, it) })
+        Title("Home screen widgets")
+        Widget.entries.forEach { widget ->
+            var on by remember { mutableStateOf(widget.isOn(context)) }
+            SwitchRow(widget.label, widget.about, on, { on = it; widget.use(context, it) }) {
+                if (on) Pill("Add", "Add ${widget.label} to your home screen", solid = false) { widget.add(context) }
+            }
+        }
+        Note("Tap Add to put one on your home screen. Turning one off removes it from there.")
     }
+}
+
+@Composable
+private fun SwitchRow(label: String, about: String, on: Boolean, change: (Boolean) -> Unit, extra: @Composable () -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = change).padding(4.dp, 12.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(label)
+        Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
+    extra()
+    Switch(on, null)
 }
 
 @Composable

@@ -126,12 +126,13 @@ fun MiniPlayer(player: Player, changes: Int, behind: HazeState, modifier: Modifi
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(art, title, CircleShape, 20.sp, Modifier.size(50.dp))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             info.artist?.let { Text("$it", maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        Control(Icons.drawable.media3_icon_previous, "Previous", 26.dp) { player.seekToPrevious() }
         PlayPause(player, player.isPlaying, 24.dp)
-        Control(Icons.drawable.media3_icon_next, "Next") { player.seekToNext() }
+        Control(Icons.drawable.media3_icon_next, "Next", 26.dp) { player.seekToNext() }
     }
 }
 
@@ -245,4 +246,4 @@ fun PlayingBars(moving: Boolean) {
     }
 }
 
-private fun clock(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+fun clock(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
