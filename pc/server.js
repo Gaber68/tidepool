@@ -1,0 +1,153 @@
+// Shares a music folder with the Tidepool phone app. Usage: node server.js [music folder]
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { pipeline } = require('node:stream/promises');
+const { openStore, readBody, readJson } = require('./store.js');
+
+const PORT = 8787;
+const PANEL_PORT = 8788;
+const AUDIO = /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i;
+const TYPES = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav',
+};
+
+async function findSongs(dir) {
+  const entries = await fs.promises.readdir(dir, { recursive: true, withFileTypes: true });
+  const files = entries.filter((e) => e.isFile() && AUDIO.test(e.name));
+  return Promise.all(files.map(async (e) => {
+    const full = path.join(e.parentPath, e.name);
+    const { size, birthtimeMs, mtimeMs } = await fs.promises.stat(full);
+    return { path: path.relative(dir, full).split(path.sep).join('/'), full, size, added: birthtimeMs, changed: mtimeMs };
+  }));
+}
+
+/** The full path of a song the client asked for, or null if it isn't a song inside the folder. */
+function songFile(dir, asked) {
+  const file = path.resolve(dir, asked ?? '');
+  return file.startsWith(dir + path.sep) && AUDIO.test(file) ? file : null;
+}
+
+/** Sends a song, or the part of it that a browser asks for when you skip around in it. */
+async function sendSong(req, res, file) {
+  const handle = await fs.promises.open(file);
+  const { size } = await handle.stat();
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+  const start = range ? Number(range[1]) : 0;
+  const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start > end) {
+    await handle.close();
+    return size && range ? res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end() : res.writeHead(200, { 'Content-Length': 0 }).end();
+  }
+  res.writeHead(range ? 206 : 200, {
+    'Content-Type': TYPES[path.extname(file).slice(1).toLowerCase()],
+    'Content-Length': end - start + 1,
+    'Accept-Ranges': 'bytes',
+    ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }),
+  });
+  await pipeline(handle.createReadStream({ start, end }), res);
+}
+
+function codeMatches(given, code) {
+  const hash = (s) => crypto.createHash('sha256').update(s).digest();
+  return crypto.timingSafeEqual(hash(given ?? ''), hash(code));
+}
+
+function createServer(musicDir, code, store) {
+  const dir = path.resolve(musicDir);
+  // shortcut: plain HTTP, so only use it on Wi-Fi you trust; add TLS before using it anywhere else.
+  const server = http.createServer(async (req, res) => {
+    const fail = (status) => res.writeHead(status).end();
+    try {
+      if (!codeMatches(req.headers['x-code'], code)) return fail(401);
+      const url = new URL(req.url, 'http://pc');
+      const song = url.searchParams.get('path') ?? '';
+      if (req.method === 'POST' && url.pathname === '/sync') {
+        store.merge(await readJson(req));
+        server.phoneSeen = Date.now();
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(store.shared));
+      }
+      if (req.method === 'POST' && url.pathname === '/cover') {
+        const updated = store.setCover(song, await readBody(req, 5_000_000), Number(url.searchParams.get('updated')));
+        return res.writeHead(200).end(String(updated));
+      }
+      if (req.method !== 'GET') return fail(405);
+      if (url.pathname === '/cover') {
+        const file = store.cover(song)?.file;
+        return file ? res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(await fs.promises.readFile(file)) : fail(404);
+      }
+      if (url.pathname === '/songs') {
+        const songs = (await findSongs(dir)).map((s) => `${s.size}\t${s.path}`);
+        return res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(songs.join('\n'));
+      }
+      if (url.pathname !== '/file') return fail(404);
+      const file = songFile(dir, song);
+      if (!file) return fail(404);
+      await sendSong(req, res, file);
+    } catch (err) {
+      if (res.headersSent) return res.destroy();
+      if (!err.status && err.code !== 'ENOENT') console.error(err.message);
+      req.resume();
+      fail(err.status ?? (err.code === 'ENOENT' ? 404 : 500));
+    }
+  });
+  server.phoneSeen = 0;
+  return server;
+}
+
+function loadCode() {
+  const file = path.join(__dirname, 'pairing-code.txt');
+  if (!fs.existsSync(file)) {
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    fs.writeFileSync(file, Array.from({ length: 8 }, () => letters[crypto.randomInt(letters.length)]).join(''));
+  }
+  return fs.readFileSync(file, 'utf8').trim();
+}
+
+function addresses() {
+  return Object.entries(os.networkInterfaces()).flatMap(([name, list]) =>
+    list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => ({ name, address: a.address })));
+}
+
+/** Opens the panel in its own window with Edge, or as a normal browser tab without it. */
+function openPanel() {
+  const url = `http://127.0.0.1:${PANEL_PORT}/`;
+  const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
+    .map((root) => path.join(root ?? '', 'Microsoft/Edge/Application/msedge.exe')).find((file) => fs.existsSync(file));
+  const [command, args] = edge ? [edge, [`--app=${url}`, '--window-size=1320,860']] : ['explorer.exe', [url]];
+  spawn(command, args, { detached: true, stdio: 'ignore' }).on('error', () => console.log(`Open ${url} in your browser.`)).unref();
+}
+
+module.exports = { AUDIO, addresses, createServer, findSongs, sendSong, songFile };
+
+if (require.main === module) {
+  const dir = path.resolve(process.argv[2] ?? path.join(os.homedir(), 'Music'));
+  if (!fs.existsSync(dir)) {
+    console.error(`Music folder not found: ${dir}`);
+    process.exit(1);
+  }
+  const code = loadCode();
+  const failed = (err) => {
+    if (err.code !== 'EADDRINUSE') {
+      console.error(err.message);
+      process.exit(1);
+    }
+    console.log('Tidepool is already running. Opening its panel.');
+    openPanel();
+    process.exit(0);
+  };
+  const { createPanel } = require('./panel.js');
+  const store = openStore(path.join(__dirname, 'data'));
+  const phone = createServer(dir, code, store).on('error', failed);
+  createPanel(dir, code, PORT, store, phone).on('error', failed).listen(PANEL_PORT, '127.0.0.1', () => {
+    phone.listen(PORT, '0.0.0.0', () => {
+      console.log(`Sharing: ${dir}\nPairing code: ${code}\n\nPC address to type in the app:`);
+      for (const { name, address } of addresses()) console.log(`  ${address}  (${name})`);
+      console.log(`\nPanel: http://127.0.0.1:${PANEL_PORT}/\nKeep this window open. Close it to stop Tidepool.`);
+      openPanel();
+    });
+  });
+}

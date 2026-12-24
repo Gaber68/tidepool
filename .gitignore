@@ -1,0 +1,4 @@
+# The app is offered as a download under Releases instead.
+*.apk
+# Needs the virtual phone that is set up on the developer's PC.
+Preview on PC.cmd

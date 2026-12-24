@@ -1,0 +1,10 @@
+{
+  "name": "tidepool-pc",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "music-metadata": "^13.7.0"
+  }
+}

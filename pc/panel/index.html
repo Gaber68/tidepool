@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Tidepool</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8'/%3E%3Cg fill='none' stroke='white' stroke-width='2'%3E%3Ccircle cx='16' cy='16' r='4' fill='white'/%3E%3Ccircle cx='16' cy='16' r='8'/%3E%3Ccircle cx='16' cy='16' r='12' opacity='.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <canvas id="ripples" aria-hidden="true"></canvas>
+  <svg id="lenses" width="0" height="0" aria-hidden="true"></svg>
+
+  <aside>
+    <div class="top"><h1>Tidepool</h1><button id="open-settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M3 6h9v2H3zM18 6h3v2h-3zM13 4h4v6h-4zM3 16h3v2H3zM12 16h9v2h-9zM7 14h4v6H7z"/></svg></button></div>
+    <nav class="glass" aria-label="Playlists">
+      <div id="shelves"></div>
+      <button id="new" class="quiet">New playlist</button>
+    </nav>
+    <section class="glass phone">
+      <h2 id="connection">Connect your phone</h2>
+      <dl><dt>PC address</dt><dd id="address"></dd><dt>Code</dt><dd id="code"></dd></dl>
+      <p>Type these in the app: tap the computer at the top. Both need the same Wi-Fi.</p>
+    </section>
+  </aside>
+
+  <main>
+    <header>
+      <h2 id="name">All songs</h2>
+      <p id="count"></p>
+      <div class="actions">
+        <button id="play-all" class="solid">Play</button>
+        <button id="add">Add songs</button>
+        <button id="rename">Rename</button>
+        <button id="delete">Delete</button>
+        <input id="files" type="file" multiple hidden accept=".mp3,.m4a,.aac,.flac,.ogg,.opus,.wav">
+      </div>
+    </header>
+    <div class="tools">
+      <input id="search" class="glass" type="search" placeholder="Search songs and artists" aria-label="Search songs and artists">
+      <div id="orders" class="glass" role="group" aria-label="Order">
+        <span id="thumb"></span>
+        <button data-order="name">Song name</button>
+        <button data-order="artist">Artist</button>
+        <button data-order="added">Date added</button>
+        <button data-order="random">Random</button>
+      </div>
+    </div>
+    <ul id="songs"></ul>
+    <p id="empty" hidden></p>
+  </main>
+
+  <section id="player" aria-label="Player">
+    <div id="cover"></div>
+    <div class="glass controls">
+      <p id="title">Nothing playing</p>
+      <p id="artist">Pick a song</p>
+      <input id="seek" type="range" min="0" max="0" step="0.1" value="0" disabled aria-label="Position in song">
+      <div class="times"><span id="now">0:00</span><span id="length">0:00</span></div>
+      <div class="buttons">
+        <button id="previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M5 5h2v14H5zM20 5v14L9 12z"/></svg></button>
+        <button id="toggle" class="solid" aria-label="Play"><svg viewBox="0 0 24 24"><path class="play" d="M7 4v16l13-8z"/><path class="pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+        <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M17 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      </div>
+      <label class="volume">Volume <input id="volume" type="range" min="0" max="1" step="0.01"></label>
+    </div>
+  </section>
+
+  <div id="drop" hidden><p class="glass"></p></div>
+  <p id="toast" class="glass" role="status"></p>
+
+  <div id="menu" class="glass" popover></div>
+  <input id="picture" type="file" accept="image/*" hidden>
+
+  <dialog id="naming" class="glass" aria-labelledby="naming-title">
+    <form method="dialog">
+      <h2 id="naming-title"></h2>
+      <input id="naming-name" aria-label="Playlist name" placeholder="Playlist name" maxlength="60" required autocomplete="off">
+      <div class="actions"><button type="button" data-close>Cancel</button><button class="solid">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm" class="glass" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="actions"><button data-close>Keep</button><button id="confirm-yes" class="solid">Delete</button></div>
+  </dialog>
+
+  <dialog id="picker" class="glass" aria-labelledby="picker-title">
+    <h2 id="picker-title"></h2>
+    <input id="picker-search" type="search" placeholder="Search" aria-label="Search">
+    <ul id="picker-list"></ul>
+    <div class="actions"><button id="picker-extra"></button><button class="solid" data-close>Done</button></div>
+  </dialog>
+
+  <dialog id="settings" class="glass" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <h3>Theme</h3>
+    <div id="themes" role="group" aria-label="Theme"></div>
+    <p>Your phone gets the same theme while it is connected.</p>
+    <h3>Effects on this PC</h3>
+    <label><span>Liquid glass<small>Bends what is behind the panels</small></span><input type="checkbox" role="switch" data-effect="glass"></label>
+    <label><span>Moving ripples<small>The rings spread while music plays</small></span><input type="checkbox" role="switch" data-effect="ripples"></label>
+    <label><span>Animations<small>Sliding, bouncing and fading</small></span><input type="checkbox" role="switch" data-effect="motion"></label>
+    <p>Turn these off if the window feels slow.</p>
+    <div class="actions"><button class="solid" data-close>Done</button></div>
+  </dialog>
+</body>
+</html>
