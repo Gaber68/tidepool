@@ -1,9 +1,10 @@
 # Tidepool
 
-An ad-free music player for Android that plays your own audio files. A small panel on your Windows PC sends songs to your phone over your home Wi-Fi. No account, and nothing leaves your home network.
+An ad-free music player for Android that plays your own audio files. A small panel on your Windows PC sends songs to your phone over your home Wi-Fi. No account, and nothing leaves your home network unless you turn on Discord.
 
 - Playlists, song covers and color themes, the same on the phone and the PC
 - Sort by song name, artist, date added or random
+- Can show the song you play on your PC on your Discord profile (off until you turn it on in Settings)
 - Keeps playing with the screen off, with buttons on the lock screen and three home screen widgets
 - Switches for glass, ripples and animations, for slower phones
 

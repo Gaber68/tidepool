@@ -393,6 +393,22 @@ app?.addEventListener('message', ({ data }) => {
   ({ previous: () => skip(-1), toggle, next: () => skip(1), quieter: () => setVolume(volume - 10), louder: () => setVolume(volume + 10) })[data]?.();
 });
 
+// ---- Discord ----
+
+let discordTimer;
+let onDiscord = false;
+function tellDiscord() {
+  clearTimeout(discordTimer);
+  // Skipping quickly through songs sends only the last one, because Discord limits how often it can change.
+  discordTimer = setTimeout(() => {
+    const song = effects.discord && current && !audio.paused ? { title: current.title, artist: current.artist, position: audio.currentTime, length: Number.isFinite(audio.duration) ? audio.duration : 0 } : null;
+    if (!song && !onDiscord) return;
+    onDiscord = Boolean(song);
+    post('/discord', song).catch(() => {}); // the music matters more
+  }, 1000);
+}
+for (const event of ['playing', 'pause', 'seeked', 'emptied']) audio.addEventListener(event, tellDiscord);
+
 // ---- The player on the whole window ----
 
 function expand(on) {
@@ -620,12 +636,13 @@ function useTheme(id) {
 }
 
 // If Windows asks for less motion, these start switched off.
-const effects = { glass: true, preview: true, ripples: !calm.matches, motion: !calm.matches, ...JSON.parse(localStorage.effects ?? '{}') };
+const effects = { glass: true, preview: true, discord: false, ripples: !calm.matches, motion: !calm.matches, ...JSON.parse(localStorage.effects ?? '{}') };
 function useEffects() {
   document.body.classList.toggle('plain', !effects.glass);
   document.body.classList.toggle('still', !effects.motion);
   ripple();
   tellWindow();
+  tellDiscord();
 }
 for (const box of document.querySelectorAll('[data-effect]')) {
   box.checked = effects[box.dataset.effect];

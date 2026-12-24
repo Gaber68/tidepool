@@ -7,6 +7,7 @@ const { execFile } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
 const { parseFile } = require('music-metadata');
 const { Refused, readBody, readJson } = require('./store.js');
+const { openDiscord } = require('./discord.js');
 const { AUDIO, addresses, findSongs, sendSong, songFile } = require('./server.js');
 
 const PAGES = {
@@ -99,6 +100,7 @@ const changes = {
 
 function createPanel(musicDir, code, phonePort, store, phone, recycle = toRecycleBin) {
   const dir = path.resolve(musicDir);
+  const discord = openDiscord();
   return http.createServer(async (req, res) => {
     const json = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
     try {
@@ -144,6 +146,9 @@ function createPanel(musicDir, code, phonePort, store, phone, recycle = toRecycl
       } else if (route === 'POST /cover') {
         if (!songFile(dir, ask('path'))) throw new Refused(404, 'Song not found');
         store.setCover(ask('path'), await readBody(req, 5_000_000), Math.max(Date.now(), (store.cover(ask('path'))?.updated ?? 0)));
+        json(200, {});
+      } else if (route === 'POST /discord') {
+        discord.show(await readJson(req));
         json(200, {});
       } else if (route === 'POST /theme') {
         store.setTheme(ask('id'));
