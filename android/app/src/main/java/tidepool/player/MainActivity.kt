@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.compositionContext
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.semantics.Role
@@ -200,7 +201,7 @@ private fun App() {
             AnimatedVisibility(
                 settings, enter = slideInHorizontally(spring(0.9f, 300f)) { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut(),
             ) { SettingsScreen { settings = false } }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 90.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 90.dp))
         }
     }
 }
@@ -237,6 +238,7 @@ private fun PcSongs(search: String, behind: HazeState) {
     val prefs = remember { context.getSharedPreferences("pc", 0) }
     var address by rememberSaveable { mutableStateOf(prefs.getString("address", "")!!) }
     var code by rememberSaveable { mutableStateOf(prefs.getString("code", "")!!) }
+    val focus = LocalFocusManager.current
     val pc = Pc(address.trim(), code.trim().uppercase())
 
     Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -246,6 +248,7 @@ private fun PcSongs(search: String, behind: HazeState) {
     Button(
         {
             prefs.edit { putString("address", address); putString("code", code) }
+            focus.clearFocus() // closes the keyboard, which would cover the songs and any message
             Library.connect(pc)
         },
         Modifier.padding(16.dp, 8.dp),

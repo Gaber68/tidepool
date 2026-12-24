@@ -14,7 +14,9 @@ An ad-free music player for Android that plays your own audio files. A small pan
 1. Install [Node.js](https://nodejs.org).
 2. Click **Code > Download ZIP** at the top of this page and unpack it.
 3. Put your songs in your Windows Music folder.
-4. Open `pc/Start Tidepool.cmd`. If Windows asks, allow it on private networks. The panel opens. Click the two eyes at the bottom left to see the address and the code.
+4. Open `pc/Start Tidepool.cmd`. If Windows asks, allow it on private networks. The panel opens. Click the two eyes at the bottom left to see the address and the code. Closing the panel stops Tidepool.
+
+After the first start you can also right-click the Tidepool icon in the taskbar and pin it, and open it from there.
 
 **On your phone** (Android 8 or newer)
 

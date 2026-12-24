@@ -1,12 +1,15 @@
-// Tidepool's own window: shows the panel, and adds the song and buttons you see when you hover its taskbar icon.
+// Tidepool's own window: runs server.js without a black window, shows the panel, and adds the song and buttons you see when you hover its taskbar icon.
 // server.js compiles this with the C# compiler that comes with Windows, which only knows C# 5.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -18,7 +21,9 @@ public class TidepoolWindow : Form
     static readonly string[] Actions = { "previous", "toggle", "next", "quieter", "louder" };
     static readonly string[] Tips = { "Previous", "Play", "Next", "Quieter", "Louder" };
 
-    readonly string url;
+    const string Url = "http://127.0.0.1:8788/"; // PANEL_PORT in server.js
+
+    readonly string music;
     readonly WebView2 web = new WebView2();
     readonly uint taskbarReady = RegisterWindowMessage("TaskbarButtonCreated");
     readonly Dictionary<string, IntPtr> icons = new Dictionary<string, IntPtr>();
@@ -27,31 +32,33 @@ public class TidepoolWindow : Form
     string title = "Tidepool", artist = "Nothing playing";
     bool playing;
     int volume = 100;
+    Process server;
 
     [STAThread]
     static void Main(string[] args)
     {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
         bool first;
-        using (new Mutex(true, "Tidepool panel " + args[0].GetHashCode(), out first))
+        using (new Mutex(true, "Tidepool " + Url.GetHashCode(), out first))
         {
             if (!first)
             {
-                var open = FindOpen(args[0]);
+                var open = FindOpen(Url);
                 if (open != IntPtr.Zero) { ShowWindow(open, 9); SetForegroundWindow(open); }
                 return;
             }
             Application.EnableVisualStyles();
-            Application.Run(new TidepoolWindow(args[0]));
+            Application.Run(new TidepoolWindow(args.Length > 0 ? args[0] : null));
         }
     }
 
-    TidepoolWindow(string url)
+    /** [music] is the folder with songs, or null for the Music folder. */
+    TidepoolWindow(string music)
     {
-        this.url = url;
+        this.music = music;
         Text = "Tidepool";
         BackColor = Color.Black;
-        Icon = Icon.FromHandle(Rings());
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         float scale = CreateGraphics().DpiX / 96;
         var room = Screen.PrimaryScreen.WorkingArea;
@@ -63,8 +70,44 @@ public class TidepoolWindow : Form
         Load += delegate { OpenPanel(); };
     }
 
+    /** Starts server.js and waits until it is ready. Returns what went wrong, or null. */
+    async Task<string> StartServer()
+    {
+        var ready = new TaskCompletionSource<bool>();
+        var said = new StringBuilder();
+        server = new Process { EnableRaisingEvents = true };
+        server.StartInfo = new ProcessStartInfo("node", "server.js --serve" + (music == null ? "" : " \"" + music.TrimEnd('\\') + "\""))
+        {
+            WorkingDirectory = Path.GetFullPath(Path.Combine(Application.StartupPath, "..")),
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true, // the server stops when this closes, so it never outlives this window
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        server.OutputDataReceived += (s, e) => { if (e.Data == "ready") ready.TrySetResult(true); };
+        server.ErrorDataReceived += (s, e) => { lock (said) if (said.Length < 1000) said.AppendLine(e.Data); };
+        server.Exited += delegate { ready.TrySetResult(false); };
+        try { server.Start(); }
+        catch (System.ComponentModel.Win32Exception) { server = null; return "Tidepool needs Node.js. Install it from https://nodejs.org and open Tidepool again."; }
+        server.BeginOutputReadLine();
+        server.BeginErrorReadLine();
+        if (await ready.Task) return null;
+        server.WaitForExit();
+        if (server.ExitCode == 3) return null; // already running somewhere else, so show that one
+        lock (said) return "Tidepool could not start.\n\n" + said;
+    }
+
     async void OpenPanel()
     {
+        var problem = await StartServer();
+        if (problem != null)
+        {
+            MessageBox.Show(this, problem, "Tidepool", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Close();
+            return;
+        }
         try
         {
             // Lets the taskbar's Play button start music before anything in the window was clicked.
@@ -75,7 +118,9 @@ public class TidepoolWindow : Form
         }
         catch (Exception)
         {
-            System.Diagnostics.Process.Start(url); // no WebView2 on this PC: use the normal browser
+            // No WebView2 on this PC: use the normal browser. The message keeps the server running.
+            Process.Start(Url);
+            MessageBox.Show(this, "Tidepool is open in your browser. Click OK when you want to stop it.", "Tidepool");
             Close();
             return;
         }
@@ -83,10 +128,10 @@ public class TidepoolWindow : Form
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
-        core.NavigationStarting += (s, e) => e.Cancel = !e.Uri.StartsWith(url, StringComparison.Ordinal);
+        core.NavigationStarting += (s, e) => e.Cancel = !e.Uri.StartsWith(Url, StringComparison.Ordinal);
         core.NewWindowRequested += (s, e) => e.Handled = true;
         core.WebMessageReceived += (s, e) => Update(new JavaScriptSerializer { MaxJsonLength = 1000000 }.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson));
-        core.Navigate(url);
+        core.Navigate(Url);
     }
 
     void Update(Dictionary<string, object> now)
@@ -112,7 +157,7 @@ public class TidepoolWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        SetProp(Handle, url, new IntPtr(1));
+        SetProp(Handle, Url, new IntPtr(1));
         // Dark title bar, our own picture in the taskbar, and no see-through preview of the whole window.
         foreach (var setting in new[] { 20, 7, 10, 11 })
         {
@@ -242,22 +287,6 @@ public class TidepoolWindow : Form
         var points = new PointF[xy.Length / 2];
         for (int i = 0; i < points.Length; i++) points[i] = new PointF(xy[i * 2], xy[i * 2 + 1]);
         return points;
-    }
-
-    /** The app icon: white rings on black. */
-    static IntPtr Rings()
-    {
-        using (var picture = new Bitmap(64, 64))
-        using (var g = Graphics.FromImage(picture))
-        using (var ring = new Pen(Color.White, 4))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.FillEllipse(Brushes.Black, 0, 0, 63, 63);
-            g.FillEllipse(Brushes.White, 24, 24, 16, 16);
-            g.DrawEllipse(ring, 15, 15, 34, 34);
-            g.DrawEllipse(ring, 4, 4, 56, 56);
-            return picture.GetHicon();
-        }
     }
 
     // ---- Windows ----

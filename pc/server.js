@@ -122,7 +122,7 @@ async function windowApp() {
     if (!built) {
       const compiler = path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
       const parts = ['Core', 'WinForms'].map((name) => `/r:Microsoft.Web.WebView2.${name}.dll`);
-      await promisify(execFile)(compiler, ['/nologo', '/target:winexe', '/platform:x64', '/optimize', '/r:System.Web.Extensions.dll', ...parts, '/out:Tidepool.exe', 'Tidepool.cs'], { cwd: folder });
+      await promisify(execFile)(compiler, ['/nologo', '/target:winexe', '/platform:x64', '/optimize', '/win32icon:Tidepool.ico', '/r:System.Web.Extensions.dll', ...parts, '/out:Tidepool.exe', 'Tidepool.cs'], { cwd: folder });
     }
   } catch (err) {
     console.log(`Could not build Tidepool's own window. ${err.stdout ?? err.message}`);
@@ -131,25 +131,25 @@ async function windowApp() {
   return app;
 }
 
-/** Opens the panel in Tidepool's own window. Without that: in an Edge window, or as a normal browser tab. */
-async function openPanel() {
+/** Starts a program and says whether that worked. */
+const launch = (command, args) => new Promise((done) => {
+  const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+  child.on('spawn', () => { child.unref(); done(true); }).on('error', () => done(false));
+});
+
+/** Without Tidepool's own window: opens the panel in an Edge window, or as a normal browser tab. */
+async function openBrowser() {
   const url = `http://127.0.0.1:${PANEL_PORT}/`;
   const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
     .map((root) => path.join(root ?? '', 'Microsoft/Edge/Application/msedge.exe')).find((file) => fs.existsSync(file));
-  const app = await windowApp();
-  const ways = [app && [app, [url]], edge && [edge, [`--app=${url}`, '--window-size=1320,860']], ['explorer.exe', [url]]].filter(Boolean);
-  for (const [command, args] of ways) {
-    const child = spawn(command, args, { detached: true, stdio: 'ignore' });
-    const opened = await new Promise((done) => child.on('spawn', () => done(true)).on('error', () => done(false)));
-    if (opened) return child.unref();
-  }
-  console.log(`Open ${url} in your browser.`);
+  if (edge && await launch(edge, [`--app=${url}`, '--window-size=1320,860'])) return;
+  if (!await launch('explorer.exe', [url])) console.log(`Open ${url} in your browser.`);
 }
 
 module.exports = { AUDIO, addresses, createServer, findSongs, sendSong, songFile };
 
-if (require.main === module) {
-  const dir = path.resolve(process.argv[2] ?? path.join(os.homedir(), 'Music'));
+/** [own] is true when Tidepool's window runs this. Otherwise it runs in a console, with the panel in a browser. */
+function serve(dir, own) {
   if (!fs.existsSync(dir)) {
     console.error(`Music folder not found: ${dir}`);
     process.exit(1);
@@ -160,17 +160,28 @@ if (require.main === module) {
       console.error(err.message);
       process.exit(1);
     }
+    if (own) process.exit(3); // the window shows the one that is already running
     console.log('Tidepool is already running. Opening its panel.');
-    openPanel().then(() => process.exit(0));
+    openBrowser().then(() => process.exit(0));
   };
   const { createPanel } = require('./panel.js');
   const store = openStore(path.join(__dirname, 'data'));
   const phone = createServer(dir, code, store).on('error', failed);
   createPanel(dir, code, PORT, store, phone).on('error', failed).listen(PANEL_PORT, '127.0.0.1', () => {
     phone.listen(PORT, '0.0.0.0', () => {
+      if (own) return console.log('ready');
       // The address and code are only in the panel, where they can be hidden.
       console.log(`Sharing: ${dir}\nPanel: http://127.0.0.1:${PANEL_PORT}/\nKeep this window open. Close it to stop Tidepool.`);
-      openPanel();
+      openBrowser();
     });
   });
+  if (own) process.stdin.on('close', () => process.exit(0)).resume(); // closes together with Tidepool's window
+}
+
+if (require.main === module) {
+  const own = process.argv[2] === '--serve';
+  const folder = process.argv[own ? 3 : 2];
+  const dir = path.resolve(folder ?? path.join(os.homedir(), 'Music'));
+  if (own) serve(dir, true);
+  else windowApp().then(async (app) => { if (!app || !await launch(app, folder ? [dir] : [])) serve(dir, false); });
 }
