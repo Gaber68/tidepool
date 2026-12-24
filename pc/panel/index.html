@@ -20,8 +20,8 @@
     </nav>
     <section class="glass phone">
       <h2 id="connection">Connect your phone</h2>
-      <dl><dt>PC address</dt><dd id="address"></dd><dt>Code</dt><dd id="code"></dd></dl>
-      <p>Type these in the app: tap the computer at the top. Both need the same Wi-Fi.</p>
+      <dl><dt>PC address</dt><dd id="address"></dd><button class="eye" data-hides="address" aria-label="Hide PC address"><svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.6 9.3 1.5 12c1.1 2.7 5 7 10.5 7s9.4-4.3 10.5-7C21.4 9.3 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/><path class="slash" d="M4.2 2.8l17 17-1.4 1.4-17-17z"/></svg></button><dt>Code</dt><dd id="code"></dd><button class="eye" data-hides="code" aria-label="Hide code"><svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.6 9.3 1.5 12c1.1 2.7 5 7 10.5 7s9.4-4.3 10.5-7C21.4 9.3 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/><path class="slash" d="M4.2 2.8l17 17-1.4 1.4-17-17z"/></svg></button></dl>
+      <p>Click the eyes to see these. In the app, tap the computer at the top and type them in. Both need the same Wi-Fi.</p>
     </section>
   </aside>
 
@@ -52,7 +52,8 @@
   </main>
 
   <section id="player" aria-label="Player">
-    <div id="cover"></div>
+    <button id="shrink" aria-label="Back to your songs"><svg viewBox="0 0 24 24"><path d="M12 16.5 4 8.5l1.5-1.5 6.5 6.5 6.5-6.5L20 8.5z"/></svg></button>
+    <button id="cover" aria-label="Show the player on the whole window"></button>
     <div class="glass controls">
       <p id="title">Nothing playing</p>
       <p id="artist">Pick a song</p>
@@ -63,7 +64,11 @@
         <button id="toggle" class="solid" aria-label="Play"><svg viewBox="0 0 24 24"><path class="play" d="M7 4v16l13-8z"/><path class="pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
         <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M17 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
       </div>
-      <label class="volume">Volume <input id="volume" type="range" min="0" max="1" step="0.01"></label>
+      <div class="volume">
+        <button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9z"/><path class="wave" d="M14 8.3v7.4a4 4 0 0 0 0-7.4z"/><path class="wave loud" d="M14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/><path class="slash" d="M15.4 9 22 15.6 20.6 17 14 10.4zM20.6 9 22 10.4 15.4 17 14 15.6z"/></svg></button>
+        <input id="volume" type="range" min="0" max="100" step="1" aria-label="Volume">
+        <output id="percent" for="volume"></output>
+      </div>
     </div>
   </section>
 

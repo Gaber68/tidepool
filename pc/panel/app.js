@@ -67,11 +67,28 @@ async function load() {
   if (view !== 'all' && !playlist() && !folders.includes(folder())) view = 'all';
   if (current) current = songs.find((s) => s.path === current.path) ?? current;
   useTheme(library.theme);
-  $('address').replaceChildren(...library.addresses.map((a) => el('div', { textContent: a.address, title: a.name })));
-  if (!library.addresses.length) $('address').textContent = 'No network';
-  $('code').textContent = library.code;
+  secrets = { address: library.addresses.map((a) => a.address).join('\n') || 'No network', code: library.code };
+  drawSecrets();
   $('empty').dataset.dir = library.dir;
   draw();
+}
+
+// ---- The address and code, which can be hidden ----
+
+let secrets = { address: '', code: '' };
+const hidden = { address: true, code: true, ...JSON.parse(localStorage.hidden ?? '{}') };
+function drawSecrets() {
+  for (const button of document.querySelectorAll('.eye')) {
+    const key = button.dataset.hides;
+    $(key).textContent = hidden[key] ? '••••••••' : secrets[key];
+    button.classList.toggle('off', Boolean(hidden[key]));
+    button.setAttribute('aria-label', `${hidden[key] ? 'Show' : 'Hide'} ${key === 'code' ? 'code' : 'PC address'}`);
+    button.onclick = () => {
+      hidden[key] = !hidden[key];
+      localStorage.hidden = JSON.stringify(hidden);
+      drawSecrets();
+    };
+  }
 }
 
 const playlist = () => playlists.find((p) => `playlist:${p.id}` === view);
@@ -129,7 +146,7 @@ function draw(animate = false) {
     const button = el('button', { className: 'row' }, art(song),
       el('span', {}, el('strong', { textContent: song.title }), el('small', { textContent: song.artist || 'Unknown artist' })),
       el('span', { className: 'bars' }, el('i'), el('i'), el('i')));
-    button.onclick = () => start(shown(), song);
+    button.onclick = () => (song.path === current?.path ? expand(true) : start(shown(), song));
     const more = el('button', { className: 'more', textContent: '⋮' });
     more.setAttribute('aria-label', `Options for ${song.title}`);
     more.onclick = () => openMenu(song, more);
@@ -183,8 +200,11 @@ function start(list, song) {
   $('title').textContent = song.title;
   $('artist').textContent = song.artist || 'Unknown artist';
   $('cover').replaceChildren(art(song));
+  document.title = `${song.title} - ${song.artist || 'Tidepool'}`;
   markPlaying();
   resume();
+  tellWindow();
+  sendCover();
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: song.title,
@@ -214,6 +234,7 @@ function toggle() {
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 let seeking = false;
 function drawTime() {
+  if (document.hidden) return;
   const length = Number.isFinite(audio.duration) ? audio.duration : 0;
   $('seek').disabled = !length;
   $('seek').max = length;
@@ -222,11 +243,13 @@ function drawTime() {
   $('length').textContent = clock(length);
 }
 audio.ontimeupdate = audio.ondurationchange = audio.onseeked = drawTime;
+document.addEventListener('visibilitychange', drawTime);
 audio.onended = () => skip(1);
 audio.onplay = audio.onpause = () => {
   document.body.classList.toggle('moving', !audio.paused);
   $('toggle').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
   ripple();
+  tellWindow();
 };
 audio.onerror = () => {
   if (!current) return;
@@ -235,8 +258,25 @@ audio.onerror = () => {
 };
 $('seek').oninput = () => { seeking = true; drawTime(); };
 $('seek').onchange = () => { audio.currentTime = $('seek').value; seeking = false; };
-$('volume').value = audio.volume = Number(localStorage.volume ?? 1);
-$('volume').oninput = () => { audio.volume = localStorage.volume = $('volume').value; };
+
+let volume = Math.round(Number(localStorage.volume ?? 1) * 100);
+let beforeMute = volume || 50;
+function setVolume(wanted) {
+  volume = Math.min(100, Math.max(0, Math.round(wanted)));
+  if (volume) beforeMute = volume;
+  audio.volume = localStorage.volume = volume / 100;
+  $('volume').value = volume;
+  $('percent').textContent = `${volume}%`;
+  $('mute').className = volume === 0 ? 'off' : volume < 50 ? 'low' : '';
+  $('mute').setAttribute('aria-label', volume ? 'Mute' : 'Unmute');
+  tellWindow();
+}
+$('volume').oninput = () => setVolume($('volume').valueAsNumber);
+$('mute').onclick = () => setVolume(volume ? 0 : beforeMute);
+document.querySelector('.volume').addEventListener('wheel', (event) => {
+  event.preventDefault();
+  setVolume(volume - Math.sign(event.deltaY) * 5);
+}, { passive: false });
 $('toggle').onclick = toggle;
 $('next').onclick = () => skip(1);
 $('previous').onclick = () => skip(-1);
@@ -245,6 +285,48 @@ if ('mediaSession' in navigator) {
   const keys = { play: resume, pause: () => audio.pause(), nexttrack: () => skip(1), previoustrack: () => skip(-1) };
   for (const [key, action] of Object.entries(keys)) navigator.mediaSession.setActionHandler(key, action);
 }
+
+// ---- Tidepool's own window (window/Tidepool.cs): the picture and buttons when you hover the taskbar icon ----
+
+const app = window.chrome?.webview;
+function tellWindow() {
+  app?.postMessage({ title: current?.title ?? 'Tidepool', artist: current ? current.artist || 'Unknown artist' : 'Nothing playing', playing: !audio.paused, volume });
+}
+async function sendCover() {
+  if (!app) return;
+  const song = current;
+  let cover = '';
+  if (song.cover) {
+    const picture = el('img', { src: coverOf(song) });
+    const canvas = el('canvas', { width: 240, height: 240 });
+    try {
+      await picture.decode();
+      const from = Math.min(picture.naturalWidth, picture.naturalHeight);
+      canvas.getContext('2d').drawImage(picture, (picture.naturalWidth - from) / 2, (picture.naturalHeight - from) / 2, from, from, 0, 0, 240, 240);
+      cover = canvas.toDataURL('image/jpeg');
+    } catch {
+      // The rings are shown instead of a picture that can't be opened.
+    }
+  }
+  if (song === current) app.postMessage({ cover });
+}
+app?.addEventListener('message', ({ data }) => {
+  ({ previous: () => skip(-1), toggle, next: () => skip(1), quieter: () => setVolume(volume - 10), louder: () => setVolume(volume + 10) })[data]?.();
+});
+setVolume(volume);
+
+// ---- The player on the whole window ----
+
+function expand(on) {
+  document.body.classList.toggle('full', on);
+  $(on ? 'shrink' : 'cover').focus({ preventScroll: true });
+  drawRipples();
+}
+$('cover').onclick = () => expand(!document.body.classList.contains('full'));
+$('shrink').onclick = () => expand(false);
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !document.querySelector('dialog[open], :popover-open') && document.body.classList.contains('full')) expand(false);
+});
 
 // ---- Adding songs and playlists ----
 
@@ -413,7 +495,7 @@ $('picture').onchange = attempt(async () => {
 async function saveCover(song, picture) {
   await call(`/cover?${new URLSearchParams({ path: song.path })}`, { method: 'POST', body: picture });
   await load();
-  if (current?.path === song.path) $('cover').replaceChildren(art(current));
+  if (current?.path === song.path) { $('cover').replaceChildren(art(current)); sendCover(); }
 }
 
 // ---- Settings ----
@@ -479,7 +561,7 @@ let last = 0;
 let frame = 0;
 function drawRipples() {
   const canvas = $('ripples');
-  const scale = Math.min(devicePixelRatio, 1.5);
+  const scale = Math.min(devicePixelRatio, 1); // the rings are soft anyway, and this takes much less memory
   const width = innerWidth;
   const height = innerHeight;
   if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {

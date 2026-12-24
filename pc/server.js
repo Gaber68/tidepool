@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
+const { promisify } = require('node:util');
 const { pipeline } = require('node:stream/promises');
 const { openStore, readBody, readJson } = require('./store.js');
 
@@ -112,13 +113,37 @@ function addresses() {
     list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => ({ name, address: a.address })));
 }
 
-/** Opens the panel in its own window with Edge, or as a normal browser tab without it. */
-function openPanel() {
+/** Builds Tidepool's window with the compiler that comes with Windows, unless that was already done. Returns null if it can't. */
+async function windowApp() {
+  const folder = path.join(__dirname, 'window');
+  const [source, app] = ['Tidepool.cs', 'Tidepool.exe'].map((name) => path.join(folder, name));
+  try {
+    const built = fs.existsSync(app) && fs.statSync(app).mtimeMs >= fs.statSync(source).mtimeMs;
+    if (!built) {
+      const compiler = path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+      const parts = ['Core', 'WinForms'].map((name) => `/r:Microsoft.Web.WebView2.${name}.dll`);
+      await promisify(execFile)(compiler, ['/nologo', '/target:winexe', '/platform:x64', '/optimize', '/r:System.Web.Extensions.dll', ...parts, '/out:Tidepool.exe', 'Tidepool.cs'], { cwd: folder });
+    }
+  } catch (err) {
+    console.log(`Could not build Tidepool's own window. ${err.stdout ?? err.message}`);
+    return fs.existsSync(app) ? app : null; // an older one is better than none
+  }
+  return app;
+}
+
+/** Opens the panel in Tidepool's own window. Without that: in an Edge window, or as a normal browser tab. */
+async function openPanel() {
   const url = `http://127.0.0.1:${PANEL_PORT}/`;
   const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
     .map((root) => path.join(root ?? '', 'Microsoft/Edge/Application/msedge.exe')).find((file) => fs.existsSync(file));
-  const [command, args] = edge ? [edge, [`--app=${url}`, '--window-size=1320,860']] : ['explorer.exe', [url]];
-  spawn(command, args, { detached: true, stdio: 'ignore' }).on('error', () => console.log(`Open ${url} in your browser.`)).unref();
+  const app = await windowApp();
+  const ways = [app && [app, [url]], edge && [edge, [`--app=${url}`, '--window-size=1320,860']], ['explorer.exe', [url]]].filter(Boolean);
+  for (const [command, args] of ways) {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+    const opened = await new Promise((done) => child.on('spawn', () => done(true)).on('error', () => done(false)));
+    if (opened) return child.unref();
+  }
+  console.log(`Open ${url} in your browser.`);
 }
 
 module.exports = { AUDIO, addresses, createServer, findSongs, sendSong, songFile };
@@ -136,17 +161,15 @@ if (require.main === module) {
       process.exit(1);
     }
     console.log('Tidepool is already running. Opening its panel.');
-    openPanel();
-    process.exit(0);
+    openPanel().then(() => process.exit(0));
   };
   const { createPanel } = require('./panel.js');
   const store = openStore(path.join(__dirname, 'data'));
   const phone = createServer(dir, code, store).on('error', failed);
   createPanel(dir, code, PORT, store, phone).on('error', failed).listen(PANEL_PORT, '127.0.0.1', () => {
     phone.listen(PORT, '0.0.0.0', () => {
-      console.log(`Sharing: ${dir}\nPairing code: ${code}\n\nPC address to type in the app:`);
-      for (const { name, address } of addresses()) console.log(`  ${address}  (${name})`);
-      console.log(`\nPanel: http://127.0.0.1:${PANEL_PORT}/\nKeep this window open. Close it to stop Tidepool.`);
+      // The address and code are only in the panel, where they can be hidden.
+      console.log(`Sharing: ${dir}\nPanel: http://127.0.0.1:${PANEL_PORT}/\nKeep this window open. Close it to stop Tidepool.`);
       openPanel();
     });
   });
